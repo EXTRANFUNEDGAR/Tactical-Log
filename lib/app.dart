@@ -2,11 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/theme/tactical_theme.dart';
-import 'features/logs/presentation/home_screen.dart'; 
+import 'features/logs/presentation/fields_screen.dart';
+import 'features/logs/presentation/home_screen.dart';
+import 'features/logs/presentation/log_screen.dart';
 
 final _router = GoRouter(
   routes: [
-    GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+    GoRoute(
+      path: '/',
+      builder: (_, _) => const HomeScreen(),
+      routes: [
+        GoRoute(
+          path: 'log/:id',
+          builder: (_, state) => LogScreen(logId: state.pathParameters['id']!),
+          routes: [
+            GoRoute(
+              path: 'fields',
+              builder: (_, state) =>
+                  FieldsScreen(logId: state.pathParameters['id']!),
+            ),
+          ],
+        ),
+      ],
+    ),
   ],
 );
 
@@ -20,7 +38,7 @@ class TacticalApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: TacticalTheme.light(),
       darkTheme: TacticalTheme.dark(),
-      themeMode: ThemeMode.system, // sigue el modo del teléfono
+      themeMode: ThemeMode.system,
       routerConfig: _router,
     );
   }
