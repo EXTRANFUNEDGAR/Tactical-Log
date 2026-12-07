@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../entries/presentation/local_image.dart';
 
 import '../../../core/theme/tactical_theme.dart';
 import '../../entries/data/entry_providers.dart';
@@ -101,7 +102,12 @@ class LogScreen extends ConsumerWidget {
                     ),
                     child: Icon(Icons.delete_outline, color: cs.error),
                   ),
-                  child: _EntryTile(item: item, accent: accent),
+                  child: _EntryTile(
+                    item: item,
+                    accent: accent,
+                    onTap: () =>
+                        context.push('/log/$logId/entry/${item.id}'),
+                  ),
                 ),
               );
             },
@@ -159,10 +165,15 @@ class LogScreen extends ConsumerWidget {
 }
 
 class _EntryTile extends StatelessWidget {
-  const _EntryTile({required this.item, required this.accent});
+  const _EntryTile({
+    required this.item,
+    required this.accent,
+    required this.onTap,
+  });
 
   final EntryListItem item;
   final Color accent;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -178,54 +189,88 @@ class _EntryTile extends StatelessWidget {
         side: BorderSide(color: cs.outline),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: accent),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(date,
-                        style: TacticalTheme.mono(
-                            size: 11, color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 4),
-                    Text(title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: item.title.isEmpty ? cs.onSurfaceVariant : null,
-                        )),
-                    if (item.notes.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(item.notes,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 13, color: cs.onSurfaceVariant)),
-                    ],
-                    if (item.tags.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
+      child: InkWell(
+        onTap: onTap,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 4, color: accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          for (final t in item.tags)
-                            Text('#$t',
+                          Text(date,
+                              style: TacticalTheme.mono(
+                                  size: 11, color: cs.onSurfaceVariant)),
+                          const SizedBox(width: 10),
+                          if (item.hasLocation)
+                            Icon(Icons.place_outlined,
+                                size: 14, color: cs.onSurfaceVariant),
+                          if (item.photoCount > 0) ...[
+                            const SizedBox(width: 6),
+                            Icon(Icons.photo_outlined,
+                                size: 14, color: cs.onSurfaceVariant),
+                            const SizedBox(width: 2),
+                            Text('${item.photoCount}',
                                 style: TacticalTheme.mono(
-                                    size: 11, color: accent)),
+                                    size: 11, color: cs.onSurfaceVariant)),
+                          ],
                         ],
                       ),
+                      const SizedBox(height: 4),
+                      Text(title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color:
+                                item.title.isEmpty ? cs.onSurfaceVariant : null,
+                          )),
+                      if (item.notes.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(item.notes,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13, color: cs.onSurfaceVariant)),
+                      ],
+                      if (item.tags.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            for (final t in item.tags)
+                              Text('#$t',
+                                  style: TacticalTheme.mono(
+                                      size: 11, color: accent)),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
+              if (item.firstThumb != null)
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LocalImage(
+                      item.firstThumb!,
+                      width: 64,
+                      height: 64,
+                      cacheWidth: 160,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,10 +8,15 @@ import 'package:intl/intl.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/tactical_theme.dart';
+import '../../../core/utils/uuid_gen.dart';
 import '../../logs/data/field_providers.dart';
 import '../../logs/domain/log_model.dart';
 import '../../logs/presentation/field_type_ui.dart';
 import '../data/entry_providers.dart';
+import '../data/location_service.dart';
+import '../data/photo_service.dart';
+import '../domain/entry_model.dart';
+import 'geo_format.dart';
 
 final _fmt = DateFormat('yyyy-MM-dd HH:mm');
 
@@ -31,11 +38,16 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   /// Controladores de campos de texto y número, por id de campo.
   final _ctrls = <String, TextEditingController>{};
 
-  /// Valores de selector, casilla y fecha/hora, por id de campo.
+  /// Valores de selector, casilla, fecha/hora y GPS, por id de campo.
   final _values = <String, Object?>{};
 
   final _errors = <String>{};
+  final _photos = <String>[]; // rutas temporales de las fotos elegidas
+
   DateTime _occurredAt = DateTime.now();
+  GeoPoint? _location;
+  bool _locating = false;
+  String? _busyField; // campo GPS que está capturando
   bool _saving = false;
 
   TextEditingController _ctrl(String fieldId) =>
@@ -50,6 +62,12 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<DateTime?> _pickDateTime(DateTime initial) async {
@@ -76,6 +94,63 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
     if (t.isEmpty || _tags.contains(t)) return;
     setState(() => _tags.add(t));
   }
+
+  // ------------------------------------------------------------------ GPS
+
+  Future<void> _captureLocation() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+    try {
+      final loc = await ref.read(locationServiceProvider).current();
+      if (mounted) setState(() => _location = loc);
+    } on LocationException catch (e) {
+      _snack(e.message);
+    } catch (e) {
+      _snack('No se pudo obtener la ubicación: $e');
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _captureFieldGps(String fieldId) async {
+    if (_busyField != null) return;
+    setState(() => _busyField = fieldId);
+    try {
+      final loc = await ref.read(locationServiceProvider).current();
+      if (mounted) {
+        setState(() => _values[fieldId] =
+            '${loc.latitude.toStringAsFixed(6)},${loc.longitude.toStringAsFixed(6)}');
+      }
+    } on LocationException catch (e) {
+      _snack(e.message);
+    } catch (e) {
+      _snack('No se pudo obtener la ubicación: $e');
+    } finally {
+      if (mounted) setState(() => _busyField = null);
+    }
+  }
+
+  // ---------------------------------------------------------------- fotos
+
+  Future<void> _takePhoto() async {
+    try {
+      final path = await ref.read(photoServiceProvider).pickFromCamera();
+      if (path != null && mounted) setState(() => _photos.add(path));
+    } catch (e) {
+      _snack('No se pudo abrir la cámara: $e');
+    }
+  }
+
+  Future<void> _pickGallery() async {
+    try {
+      final paths = await ref.read(photoServiceProvider).pickFromGallery();
+      if (paths.isNotEmpty && mounted) setState(() => _photos.addAll(paths));
+    } catch (e) {
+      _snack('No se pudo abrir la galería: $e');
+    }
+  }
+
+  // -------------------------------------------------------------- guardar
 
   Future<void> _save(List<FieldDef> fields) async {
     if (_saving) return;
@@ -108,39 +183,61 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         case FieldType.datetime:
           v = _values[f.id];
         case FieldType.gps:
-          v = null; // se captura en la parte C2
+          v = _values[f.id];
       }
 
       values[f.id] = v;
-
-      final needsValue = f.isRequired &&
-          type != FieldType.checkbox &&
-          type != FieldType.gps;
-      if (needsValue && v == null) _errors.add(f.id);
+      if (f.isRequired && type != FieldType.checkbox && v == null) {
+        _errors.add(f.id);
+      }
     }
 
     if (_errors.isNotEmpty) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Revisa los campos marcados.')),
-      );
+      _snack('Revisa los campos marcados.');
       return;
     }
 
+    // Se leen antes de los await: la pantalla podría cerrarse mientras tanto.
+    final repo = ref.read(entryRepositoryProvider);
+    final photoSvc = ref.read(photoServiceProvider);
+    final entryId = newId();
+
     setState(() => _saving = true);
 
-    await ref.read(entryRepositoryProvider).create(
+    try {
+      final stored = <StoredPhoto>[];
+      for (final path in _photos) {
+        stored.add(await photoSvc.store(
           logId: widget.logId,
-          occurredAt: _occurredAt,
-          title: _title.text,
-          notes: _notes.text,
-          tags: _tags,
-          fieldTypes: types,
-          values: values,
-        );
+          entryId: entryId,
+          sourcePath: path,
+        ));
+      }
+
+      await repo.create(
+        id: entryId,
+        logId: widget.logId,
+        occurredAt: _occurredAt,
+        title: _title.text,
+        notes: _notes.text,
+        tags: _tags,
+        fieldTypes: types,
+        values: values,
+        location: _location,
+        photos: stored,
+      );
+    } catch (e) {
+      await photoSvc.deleteEntryMedia(widget.logId, entryId);
+      if (mounted) setState(() => _saving = false);
+      _snack('No se pudo guardar: $e');
+      return;
+    }
 
     if (mounted) context.pop();
   }
+
+  // ------------------------------------------------------------------- UI
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +261,6 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
-          // Fecha y hora (automática; se puede ajustar)
           Align(
             alignment: Alignment.centerLeft,
             child: ActionChip(
@@ -200,6 +296,87 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
               border: OutlineInputBorder(),
             ),
           ),
+
+          // Ubicación capturada
+          if (_location != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+              decoration: BoxDecoration(
+                border: Border.all(color: cs.outline),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.place_outlined, color: cs.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          formatCoords(
+                              _location!.latitude, _location!.longitude),
+                          style: TacticalTheme.mono(size: 14),
+                        ),
+                        Text(formatGeoMeta(_location!),
+                            style: TacticalTheme.mono(
+                                size: 11, color: cs.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Quitar ubicación',
+                    onPressed: () => setState(() => _location = null),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Fotos elegidas
+          if (_photos.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final path in _photos)
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.file(
+                          File(path),
+                          width: 88,
+                          height: 88,
+                          fit: BoxFit.cover,
+                          cacheWidth: 220,
+                        ),
+                      ),
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: GestureDetector(
+                          onTap: () => setState(() => _photos.remove(path)),
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            padding: const EdgeInsets.all(3),
+                            child: const Icon(Icons.close,
+                                size: 16, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+
           const SizedBox(height: 16),
 
           // Etiquetas
@@ -266,18 +443,48 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           ],
         ],
       ),
-      // Botón fijo abajo: alcanzable con una sola mano
+
+      // Barra inferior: GPS, cámara, galería y guardar (alcance con el pulgar)
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            height: 56,
-            child: FilledButton(
-              onPressed: _saving ? null : () => _save(fields),
-              child: Text('GUARDAR',
-                  style: TacticalTheme.mono(
-                      size: 15, weight: FontWeight.w700, letterSpacing: 2)),
-            ),
+          child: Row(
+            children: [
+              _BarButton(
+                icon: Icons.my_location,
+                tooltip: 'Capturar GPS',
+                busy: _locating,
+                active: _location != null,
+                onTap: _captureLocation,
+              ),
+              const SizedBox(width: 8),
+              _BarButton(
+                icon: Icons.photo_camera_outlined,
+                tooltip: 'Cámara',
+                active: _photos.isNotEmpty,
+                onTap: _takePhoto,
+              ),
+              const SizedBox(width: 8),
+              _BarButton(
+                icon: Icons.photo_library_outlined,
+                tooltip: 'Galería',
+                onTap: _pickGallery,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: SizedBox(
+                  height: 52,
+                  child: FilledButton(
+                    onPressed: _saving ? null : () => _save(fields),
+                    child: Text(_saving ? 'GUARDANDO…' : 'GUARDAR',
+                        style: TacticalTheme.mono(
+                            size: 14,
+                            weight: FontWeight.w700,
+                            letterSpacing: 2)),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -389,16 +596,72 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         );
 
       case FieldType.gps:
-        return Row(
-          children: [
-            Icon(Icons.my_location, color: cs.onSurfaceVariant, size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text('${f.label} — se captura en la parte C2',
-                  style: TextStyle(color: cs.onSurfaceVariant)),
+        final val = _values[f.id] as String?;
+        final busy = _busyField == f.id;
+        return InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            border: const OutlineInputBorder(),
+            errorText: hasError ? 'Obligatorio' : null,
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Capturar',
+                  icon: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.my_location),
+                  onPressed: busy ? null : () => _captureFieldGps(f.id),
+                ),
+                if (val != null)
+                  IconButton(
+                    tooltip: 'Quitar',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _values[f.id] = null),
+                  ),
+              ],
             ),
-          ],
+          ),
+          child: Text(val ?? '—', style: TacticalTheme.mono(size: 15)),
         );
     }
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  const _BarButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.busy = false,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool busy;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 52,
+      height: 52,
+      child: IconButton.outlined(
+        tooltip: tooltip,
+        onPressed: busy ? null : onTap,
+        icon: busy
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2))
+            : Icon(icon, color: active ? cs.primary : null),
+      ),
+    );
   }
 }

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'features/entries/presentation/entry_editor_screen.dart';
 import 'core/theme/tactical_theme.dart';
+import 'features/entries/presentation/entry_detail_screen.dart';
+
 import 'features/logs/presentation/fields_screen.dart';
 import 'features/logs/presentation/home_screen.dart';
 import 'features/logs/presentation/log_screen.dart';
@@ -25,6 +27,11 @@ final _router = GoRouter(
               path: 'new',
               builder: (_, state) =>
                   EntryEditorScreen(logId: state.pathParameters['id']!),
+            ),
+                        GoRoute(
+              path: 'entry/:entryId',
+              builder: (_, state) => EntryDetailScreen(
+                  entryId: state.pathParameters['entryId']!),
             ),
           ],
         ),
