@@ -645,18 +645,18 @@ class $LogFieldsTable extends LogFields
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _requiredMeta = const VerificationMeta(
-    'required',
+  static const VerificationMeta _isRequiredMeta = const VerificationMeta(
+    'isRequired',
   );
   @override
-  late final GeneratedColumn<bool> required = GeneratedColumn<bool>(
-    'required',
+  late final GeneratedColumn<bool> isRequired = GeneratedColumn<bool>(
+    'is_required',
     aliasedName,
     false,
     type: DriftSqlType.bool,
     requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("required" IN (0, 1))',
+      'CHECK ("is_required" IN (0, 1))',
     ),
     defaultValue: const Constant(false),
   );
@@ -702,7 +702,7 @@ class $LogFieldsTable extends LogFields
     type,
     unit,
     optionsJson,
-    required,
+    isRequired,
     sortOrder,
     updatedAt,
     deletedAt,
@@ -755,10 +755,10 @@ class $LogFieldsTable extends LogFields
         ),
       );
     }
-    if (data.containsKey('required')) {
+    if (data.containsKey('is_required')) {
       context.handle(
-        _requiredMeta,
-        required.isAcceptableOrUnknown(data['required']!, _requiredMeta),
+        _isRequiredMeta,
+        isRequired.isAcceptableOrUnknown(data['is_required']!, _isRequiredMeta),
       );
     }
     if (data.containsKey('sort_order')) {
@@ -816,9 +816,9 @@ class $LogFieldsTable extends LogFields
         DriftSqlType.string,
         data['${effectivePrefix}options_json'],
       ),
-      required: attachedDatabase.typeMapping.read(
+      isRequired: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
-        data['${effectivePrefix}required'],
+        data['${effectivePrefix}is_required'],
       )!,
       sortOrder: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -851,7 +851,7 @@ class LogField extends DataClass implements Insertable<LogField> {
   final FieldType type;
   final String? unit;
   final String? optionsJson;
-  final bool required;
+  final bool isRequired;
   final int sortOrder;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -862,7 +862,7 @@ class LogField extends DataClass implements Insertable<LogField> {
     required this.type,
     this.unit,
     this.optionsJson,
-    required this.required,
+    required this.isRequired,
     required this.sortOrder,
     required this.updatedAt,
     this.deletedAt,
@@ -884,7 +884,7 @@ class LogField extends DataClass implements Insertable<LogField> {
     if (!nullToAbsent || optionsJson != null) {
       map['options_json'] = Variable<String>(optionsJson);
     }
-    map['required'] = Variable<bool>(required);
+    map['is_required'] = Variable<bool>(isRequired);
     map['sort_order'] = Variable<int>(sortOrder);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
@@ -903,7 +903,7 @@ class LogField extends DataClass implements Insertable<LogField> {
       optionsJson: optionsJson == null && nullToAbsent
           ? const Value.absent()
           : Value(optionsJson),
-      required: Value(required),
+      isRequired: Value(isRequired),
       sortOrder: Value(sortOrder),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -926,7 +926,7 @@ class LogField extends DataClass implements Insertable<LogField> {
       ),
       unit: serializer.fromJson<String?>(json['unit']),
       optionsJson: serializer.fromJson<String?>(json['optionsJson']),
-      required: serializer.fromJson<bool>(json['required']),
+      isRequired: serializer.fromJson<bool>(json['isRequired']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -944,7 +944,7 @@ class LogField extends DataClass implements Insertable<LogField> {
       ),
       'unit': serializer.toJson<String?>(unit),
       'optionsJson': serializer.toJson<String?>(optionsJson),
-      'required': serializer.toJson<bool>(required),
+      'isRequired': serializer.toJson<bool>(isRequired),
       'sortOrder': serializer.toJson<int>(sortOrder),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -958,7 +958,7 @@ class LogField extends DataClass implements Insertable<LogField> {
     FieldType? type,
     Value<String?> unit = const Value.absent(),
     Value<String?> optionsJson = const Value.absent(),
-    bool? required,
+    bool? isRequired,
     int? sortOrder,
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
@@ -969,7 +969,7 @@ class LogField extends DataClass implements Insertable<LogField> {
     type: type ?? this.type,
     unit: unit.present ? unit.value : this.unit,
     optionsJson: optionsJson.present ? optionsJson.value : this.optionsJson,
-    required: required ?? this.required,
+    isRequired: isRequired ?? this.isRequired,
     sortOrder: sortOrder ?? this.sortOrder,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -984,7 +984,9 @@ class LogField extends DataClass implements Insertable<LogField> {
       optionsJson: data.optionsJson.present
           ? data.optionsJson.value
           : this.optionsJson,
-      required: data.required.present ? data.required.value : this.required,
+      isRequired: data.isRequired.present
+          ? data.isRequired.value
+          : this.isRequired,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -1000,7 +1002,7 @@ class LogField extends DataClass implements Insertable<LogField> {
           ..write('type: $type, ')
           ..write('unit: $unit, ')
           ..write('optionsJson: $optionsJson, ')
-          ..write('required: $required, ')
+          ..write('isRequired: $isRequired, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -1016,7 +1018,7 @@ class LogField extends DataClass implements Insertable<LogField> {
     type,
     unit,
     optionsJson,
-    required,
+    isRequired,
     sortOrder,
     updatedAt,
     deletedAt,
@@ -1031,7 +1033,7 @@ class LogField extends DataClass implements Insertable<LogField> {
           other.type == this.type &&
           other.unit == this.unit &&
           other.optionsJson == this.optionsJson &&
-          other.required == this.required &&
+          other.isRequired == this.isRequired &&
           other.sortOrder == this.sortOrder &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -1044,7 +1046,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
   final Value<FieldType> type;
   final Value<String?> unit;
   final Value<String?> optionsJson;
-  final Value<bool> required;
+  final Value<bool> isRequired;
   final Value<int> sortOrder;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -1056,7 +1058,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
     this.type = const Value.absent(),
     this.unit = const Value.absent(),
     this.optionsJson = const Value.absent(),
-    this.required = const Value.absent(),
+    this.isRequired = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -1069,7 +1071,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
     required FieldType type,
     this.unit = const Value.absent(),
     this.optionsJson = const Value.absent(),
-    this.required = const Value.absent(),
+    this.isRequired = const Value.absent(),
     this.sortOrder = const Value.absent(),
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
@@ -1086,7 +1088,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
     Expression<String>? type,
     Expression<String>? unit,
     Expression<String>? optionsJson,
-    Expression<bool>? required,
+    Expression<bool>? isRequired,
     Expression<int>? sortOrder,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -1099,7 +1101,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
       if (type != null) 'type': type,
       if (unit != null) 'unit': unit,
       if (optionsJson != null) 'options_json': optionsJson,
-      if (required != null) 'required': required,
+      if (isRequired != null) 'is_required': isRequired,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -1114,7 +1116,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
     Value<FieldType>? type,
     Value<String?>? unit,
     Value<String?>? optionsJson,
-    Value<bool>? required,
+    Value<bool>? isRequired,
     Value<int>? sortOrder,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
@@ -1127,7 +1129,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
       type: type ?? this.type,
       unit: unit ?? this.unit,
       optionsJson: optionsJson ?? this.optionsJson,
-      required: required ?? this.required,
+      isRequired: isRequired ?? this.isRequired,
       sortOrder: sortOrder ?? this.sortOrder,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -1158,8 +1160,8 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
     if (optionsJson.present) {
       map['options_json'] = Variable<String>(optionsJson.value);
     }
-    if (required.present) {
-      map['required'] = Variable<bool>(required.value);
+    if (isRequired.present) {
+      map['is_required'] = Variable<bool>(isRequired.value);
     }
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
@@ -1185,7 +1187,7 @@ class LogFieldsCompanion extends UpdateCompanion<LogField> {
           ..write('type: $type, ')
           ..write('unit: $unit, ')
           ..write('optionsJson: $optionsJson, ')
-          ..write('required: $required, ')
+          ..write('isRequired: $isRequired, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -3899,7 +3901,7 @@ typedef $$LogFieldsTableCreateCompanionBuilder = LogFieldsCompanion Function({
   required FieldType type,
   Value<String?> unit,
   Value<String?> optionsJson,
-  Value<bool> required,
+  Value<bool> isRequired,
   Value<int> sortOrder,
   required DateTime updatedAt,
   Value<DateTime?> deletedAt,
@@ -3912,7 +3914,7 @@ typedef $$LogFieldsTableUpdateCompanionBuilder = LogFieldsCompanion Function({
   Value<FieldType> type,
   Value<String?> unit,
   Value<String?> optionsJson,
-  Value<bool> required,
+  Value<bool> isRequired,
   Value<int> sortOrder,
   Value<DateTime> updatedAt,
   Value<DateTime?> deletedAt,
@@ -3996,8 +3998,8 @@ class $$LogFieldsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<bool> get required => $composableBuilder(
-    column: $table.required,
+  ColumnFilters<bool> get isRequired => $composableBuilder(
+    column: $table.isRequired,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4099,8 +4101,8 @@ class $$LogFieldsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<bool> get required => $composableBuilder(
-    column: $table.required,
+  ColumnOrderings<bool> get isRequired => $composableBuilder(
+    column: $table.isRequired,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -4169,8 +4171,10 @@ class $$LogFieldsTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<bool> get required =>
-      $composableBuilder(column: $table.required, builder: (column) => column);
+  GeneratedColumn<bool> get isRequired => $composableBuilder(
+    column: $table.isRequired,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
@@ -4264,7 +4268,7 @@ class $$LogFieldsTableTableManager
                 Value<FieldType> type = const Value.absent(),
                 Value<String?> unit = const Value.absent(),
                 Value<String?> optionsJson = const Value.absent(),
-                Value<bool> required = const Value.absent(),
+                Value<bool> isRequired = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -4276,7 +4280,7 @@ class $$LogFieldsTableTableManager
                 type: type,
                 unit: unit,
                 optionsJson: optionsJson,
-                required: required,
+                isRequired: isRequired,
                 sortOrder: sortOrder,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -4290,7 +4294,7 @@ class $$LogFieldsTableTableManager
                 required FieldType type,
                 Value<String?> unit = const Value.absent(),
                 Value<String?> optionsJson = const Value.absent(),
-                Value<bool> required = const Value.absent(),
+                Value<bool> isRequired = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -4302,7 +4306,7 @@ class $$LogFieldsTableTableManager
                 type: type,
                 unit: unit,
                 optionsJson: optionsJson,
-                required: required,
+                isRequired: isRequired,
                 sortOrder: sortOrder,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
