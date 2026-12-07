@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'quick_entry.dart';
 
 import '../../../core/theme/log_icons.dart';
 import '../../../core/theme/tactical_theme.dart';
@@ -47,10 +48,25 @@ class HomeScreen extends ConsumerWidget {
                 itemBuilder: (_, i) => _LogTile(item: items[i]),
               ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showNewLogSheet(context),
-        icon: const Icon(Icons.add),
-        label: Text('BITÁCORA', style: TacticalTheme.mono(weight: FontWeight.w700)),
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FloatingActionButton.small(
+            heroTag: 'new_log',
+            tooltip: 'Nueva bitácora',
+            onPressed: () => showNewLogSheet(context),
+            child: const Icon(Icons.create_new_folder_outlined),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: 'quick_entry',
+            onPressed: () => showQuickEntry(context, logs.value ?? const []),
+            icon: const Icon(Icons.bolt),
+            label: Text('ENTRADA RÁPIDA',
+                style: TacticalTheme.mono(weight: FontWeight.w700)),
+          ),
+        ],
       ),
     );
   }

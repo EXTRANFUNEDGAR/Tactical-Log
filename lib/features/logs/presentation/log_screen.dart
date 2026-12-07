@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/tactical_theme.dart';
+import '../../entries/data/entry_providers.dart';
+import '../../entries/data/entry_repository.dart';
 import '../data/log_providers.dart';
 
 class LogScreen extends ConsumerWidget {
@@ -18,6 +21,8 @@ class LogScreen extends ConsumerWidget {
         .value
         ?.where((l) => l.id == logId)
         .firstOrNull;
+    final accent = Color(log?.accentColor ?? 0xFF9DB56B);
+    final entries = ref.watch(logEntriesProvider(logId));
 
     return Scaffold(
       appBar: AppBar(
@@ -34,7 +39,7 @@ class LogScreen extends ConsumerWidget {
           ),
           PopupMenuButton<String>(
             onSelected: (v) async {
-              if (v == 'delete') await _confirmDelete(context, ref);
+              if (v == 'delete') await _confirmDeleteLog(context, ref);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'delete', child: Text('Eliminar bitácora')),
@@ -42,20 +47,95 @@ class LogScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Text(
-            'Aquí aparecerán las entradas.\n(Parte C)',
-            textAlign: TextAlign.center,
-            style: TacticalTheme.mono(color: cs.onSurfaceVariant),
-          ),
-        ),
+      body: entries.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+        data: (items) {
+          if (items.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.edit_note, size: 48, color: cs.onSurfaceVariant),
+                  const SizedBox(height: 12),
+                  Text('SIN ENTRADAS',
+                      style: TacticalTheme.mono(
+                          size: 14, weight: FontWeight.w700, letterSpacing: 2)),
+                  const SizedBox(height: 6),
+                  Text('Registra la primera con el botón de abajo.',
+                      style: TextStyle(color: cs.onSurfaceVariant)),
+                ],
+              ),
+            );
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+            itemCount: items.length + 1,
+            itemBuilder: (context, i) {
+              if (i == 0) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(
+                    '${items.length.toString().padLeft(3, '0')} ENTRADAS',
+                    style: TacticalTheme.mono(
+                        size: 11, color: cs.onSurfaceVariant, letterSpacing: 2),
+                  ),
+                );
+              }
+              final item = items[i - 1];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Dismissible(
+                  key: ValueKey(item.id),
+                  direction: DismissDirection.endToStart,
+                  confirmDismiss: (_) => _confirmDeleteEntry(context),
+                  onDismissed: (_) =>
+                      ref.read(entryRepositoryProvider).softDelete(item.id),
+                  background: Container(
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.only(right: 20),
+                    decoration: BoxDecoration(
+                      color: cs.error.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(Icons.delete_outline, color: cs.error),
+                  ),
+                  child: _EntryTile(item: item, accent: accent),
+                ),
+              );
+            },
+          );
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/log/$logId/new'),
+        icon: const Icon(Icons.add),
+        label: Text('NUEVA ENTRADA',
+            style: TacticalTheme.mono(weight: FontWeight.w700)),
       ),
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+  Future<bool> _confirmDeleteEntry(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Eliminar entrada?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _confirmDeleteLog(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -75,5 +155,79 @@ class LogScreen extends ConsumerWidget {
 
     await ref.read(logRepositoryProvider).softDelete(logId);
     if (context.mounted) context.pop();
+  }
+}
+
+class _EntryTile extends StatelessWidget {
+  const _EntryTile({required this.item, required this.accent});
+
+  final EntryListItem item;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final date =
+        DateFormat('yyyy-MM-dd HH:mm').format(item.occurredAt.toLocal());
+    final title = item.title.isNotEmpty ? item.title : 'Sin título';
+
+    return Material(
+      color: cs.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: cs.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: accent),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(date,
+                        style: TacticalTheme.mono(
+                            size: 11, color: cs.onSurfaceVariant)),
+                    const SizedBox(height: 4),
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: item.title.isEmpty ? cs.onSurfaceVariant : null,
+                        )),
+                    if (item.notes.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(item.notes,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13, color: cs.onSurfaceVariant)),
+                    ],
+                    if (item.tags.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final t in item.tags)
+                            Text('#$t',
+                                style: TacticalTheme.mono(
+                                    size: 11, color: accent)),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

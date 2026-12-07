@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-
+import 'features/entries/presentation/entry_editor_screen.dart';
 import 'core/theme/tactical_theme.dart';
 import 'features/logs/presentation/fields_screen.dart';
 import 'features/logs/presentation/home_screen.dart';
@@ -20,6 +20,11 @@ final _router = GoRouter(
               path: 'fields',
               builder: (_, state) =>
                   FieldsScreen(logId: state.pathParameters['id']!),
+            ),
+            GoRoute(
+              path: 'new',
+              builder: (_, state) =>
+                  EntryEditorScreen(logId: state.pathParameters['id']!),
             ),
           ],
         ),
