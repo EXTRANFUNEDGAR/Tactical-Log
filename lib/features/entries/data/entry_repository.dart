@@ -1,4 +1,6 @@
 import 'package:drift/drift.dart';
+import '../../../core/utils/text_search.dart';
+import '../domain/entry_filter.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/uuid_gen.dart';
@@ -75,9 +77,67 @@ class EntryRepository {
   final AppDatabase _db;
 
   /// Entradas de una bitácora, en vivo, de la más reciente a la más antigua.
-  Stream<List<EntryListItem>> watchEntries(String logId) {
+  /// Aplica el [filter]: fechas, etiquetas y campos en SQL; texto en Dart.
+  Stream<List<EntryListItem>> watchEntries(
+    String logId, {
+    EntryFilter filter = const EntryFilter(),
+  }) {
     final q = _db.select(_db.entries)
-      ..where((t) => t.logId.equals(logId) & t.deletedAt.isNull())
+      ..where((t) {
+        Expression<bool> c = t.logId.equals(logId) & t.deletedAt.isNull();
+
+        // Rango de fechas
+        final from = filter.fromStart;
+        final to = filter.toEndExclusive;
+        if (from != null) c = c & t.occurredAt.isBiggerOrEqualValue(from);
+        if (to != null) c = c & t.occurredAt.isSmallerThanValue(to);
+
+        // Etiquetas: deben estar todas las elegidas
+        for (final tag in filter.tags) {
+          c = c &
+              t.id.isInQuery(
+                _db.selectOnly(_db.entryTags)
+                  ..addColumns([_db.entryTags.entryId])
+                  ..where(_db.entryTags.tagId.isInQuery(
+                    _db.selectOnly(_db.tags)
+                      ..addColumns([_db.tags.id])
+                      ..where(_db.tags.name.equals(tag)),
+                  )),
+              );
+        }
+
+        // Valores de campos personalizados
+        for (final kv in filter.fields.entries) {
+          final ff = kv.value;
+          if (!ff.isActive) continue;
+
+          final v = _db.entryFieldValues;
+          Expression<bool> vc = v.fieldId.equals(kv.key);
+          if (ff.min != null) vc = vc & v.valueNum.isBiggerOrEqualValue(ff.min!);
+          if (ff.max != null) vc = vc & v.valueNum.isSmallerOrEqualValue(ff.max!);
+          if (ff.options.isNotEmpty) vc = vc & v.valueText.isIn(ff.options);
+          if (ff.flag != null) vc = vc & v.valueBool.equals(ff.flag!);
+          if (ff.from != null) {
+            vc = vc &
+                v.valueDate.isBiggerOrEqualValue(DateTime(
+                    ff.from!.year, ff.from!.month, ff.from!.day));
+          }
+          if (ff.to != null) {
+            vc = vc &
+                v.valueDate.isSmallerThanValue(DateTime(
+                    ff.to!.year, ff.to!.month, ff.to!.day + 1));
+          }
+
+          c = c &
+              t.id.isInQuery(
+                _db.selectOnly(v)
+                  ..addColumns([v.entryId])
+                  ..where(vc),
+              );
+        }
+
+        return c;
+      })
       ..orderBy([(t) => OrderingTerm.desc(t.occurredAt)]);
 
     return q.watch().asyncMap((rows) async {
@@ -109,7 +169,7 @@ class EntryRepository {
             a.entryId, () => a.thumbRelativePath ?? a.relativePath);
       }
 
-      return [
+      var items = [
         for (final r in rows)
           EntryListItem(
             id: r.id,
@@ -122,7 +182,47 @@ class EntryRepository {
             firstThumb: firstThumb[r.id],
           ),
       ];
+
+      // Búsqueda de texto: todas las palabras deben aparecer en algún sitio
+      final terms = normalizeText(filter.query)
+          .split(RegExp(r'\s+'))
+          .map((t) => t.replaceFirst(RegExp(r'^#+'), ''))
+          .where((t) => t.isNotEmpty)
+          .toList();
+
+      if (terms.isNotEmpty) {
+        final textRows = await (_db.select(_db.entryFieldValues)
+              ..where((v) => v.entryId.isIn(ids) & v.valueText.isNotNull()))
+            .get();
+        final extra = <String, StringBuffer>{};
+        for (final v in textRows) {
+          (extra[v.entryId] ??= StringBuffer()).write('${v.valueText} ');
+        }
+
+        items = items.where((it) {
+          final hay = normalizeText(
+            '${it.title}\n${it.notes}\n${it.tags.join(' ')}\n${extra[it.id] ?? ''}',
+          );
+          return terms.every((t) => hay.contains(t));
+        }).toList();
+      }
+
+      return items;
     });
+  }
+
+  /// Etiquetas usadas en las entradas de una bitácora (para el filtro).
+  Future<List<String>> tagsInLog(String logId) async {
+    final q = _db.select(_db.tags).join([
+      innerJoin(_db.entryTags, _db.entryTags.tagId.equalsExp(_db.tags.id)),
+      innerJoin(_db.entries, _db.entries.id.equalsExp(_db.entryTags.entryId)),
+    ])
+      ..where(_db.entries.logId.equals(logId) & _db.entries.deletedAt.isNull())
+      ..groupBy([_db.tags.id])
+      ..orderBy([OrderingTerm.asc(_db.tags.name)]);
+
+    final rows = await q.get();
+    return rows.map((r) => r.read(_db.tags.name)!).toList();
   }
 
   /// Todo el contenido de una entrada para la pantalla de detalle.
