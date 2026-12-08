@@ -28,15 +28,17 @@ class EntryListItem {
   final String? firstThumb;
 }
 
-/// Un valor de campo personalizado listo para mostrar.
+/// Un valor de campo personalizado listo para mostrar o editar.
 class DetailValue {
   const DetailValue({
+    required this.fieldId,
     required this.label,
     required this.type,
     required this.value,
     this.unit,
   });
 
+  final String fieldId;
   final String label;
   final FieldType type;
   final Object value; // double, bool, DateTime o String
@@ -153,6 +155,7 @@ class EntryRepository {
       if (value == null || (value is String && value.isEmpty)) continue;
 
       values.add(DetailValue(
+        fieldId: f.id,
         label: f.label,
         type: f.type,
         value: value,
@@ -307,6 +310,129 @@ class EntryRepository {
     final now = DateTime.now().toUtc();
     await (_db.update(_db.entries)..where((t) => t.id.equals(entryId)))
         .write(EntriesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+  }
+
+    /// Actualiza una entrada existente, todo o nada.
+  /// Devuelve las rutas de las fotos quitadas para borrar sus archivos.
+  Future<List<String>> update({
+    required String entryId,
+    required DateTime occurredAt,
+    required String title,
+    required String notes,
+    required List<String> tags,
+    required Map<String, FieldType> fieldTypes,
+    required Map<String, Object?> values,
+    GeoPoint? location,
+    List<StoredPhoto> newPhotos = const [],
+    List<String> removedAttachmentIds = const [],
+  }) {
+    final now = DateTime.now().toUtc();
+
+    return _db.transaction(() async {
+      await (_db.update(_db.entries)..where((t) => t.id.equals(entryId)))
+          .write(EntriesCompanion(
+        occurredAt: Value(occurredAt.toUtc()),
+        title: Value(title.trim()),
+        notesMd: Value(notes.trim()),
+        latitude: Value(location?.latitude),
+        longitude: Value(location?.longitude),
+        altitude: Value(location?.altitude),
+        accuracy: Value(location?.accuracy),
+        updatedAt: Value(now),
+      ));
+
+      // Solo se reemplazan los valores de campos que siguen existiendo;
+      // los de campos eliminados se conservan.
+      await (_db.delete(_db.entryFieldValues)
+            ..where((t) =>
+                t.entryId.equals(entryId) &
+                t.fieldId.isIn(fieldTypes.keys.toList())))
+          .go();
+      await _insertValues(entryId, fieldTypes, values);
+
+      await (_db.delete(_db.entryTags)
+            ..where((t) => t.entryId.equals(entryId)))
+          .go();
+      await _insertTags(entryId, tags);
+
+      final removedPaths = <String>[];
+      if (removedAttachmentIds.isNotEmpty) {
+        final rows = await (_db.select(_db.attachments)
+              ..where((t) =>
+                  t.entryId.equals(entryId) &
+                  t.id.isIn(removedAttachmentIds)))
+            .get();
+        for (final a in rows) {
+          removedPaths.add(a.relativePath);
+          if (a.thumbRelativePath != null) {
+            removedPaths.add(a.thumbRelativePath!);
+          }
+        }
+        await (_db.delete(_db.attachments)
+              ..where((t) =>
+                  t.entryId.equals(entryId) &
+                  t.id.isIn(removedAttachmentIds)))
+            .go();
+      }
+
+      for (final ph in newPhotos) {
+        await _db.into(_db.attachments).insert(
+              AttachmentsCompanion.insert(
+                id: ph.id,
+                entryId: entryId,
+                relativePath: ph.path,
+                createdAt: now,
+                thumbRelativePath: Value(ph.thumbPath),
+                sizeBytes: Value(ph.sizeBytes),
+                width: Value(ph.width),
+                height: Value(ph.height),
+              ),
+            );
+      }
+
+      return removedPaths;
+    });
+  }
+
+  Future<void> _insertValues(
+    String entryId,
+    Map<String, FieldType> fieldTypes,
+    Map<String, Object?> values,
+  ) async {
+    for (final kv in values.entries) {
+      final type = fieldTypes[kv.key];
+      final v = kv.value;
+      if (type == null || v == null) continue;
+
+      final companion = switch (type) {
+        FieldType.number => EntryFieldValuesCompanion.insert(
+            entryId: entryId, fieldId: kv.key, valueNum: Value(v as double)),
+        FieldType.checkbox => EntryFieldValuesCompanion.insert(
+            entryId: entryId, fieldId: kv.key, valueBool: Value(v as bool)),
+        FieldType.datetime => EntryFieldValuesCompanion.insert(
+            entryId: entryId,
+            fieldId: kv.key,
+            valueDate: Value((v as DateTime).toUtc())),
+        _ => EntryFieldValuesCompanion.insert(
+            entryId: entryId, fieldId: kv.key, valueText: Value(v.toString())),
+      };
+      await _db.into(_db.entryFieldValues).insert(companion);
+    }
+  }
+
+  Future<void> _insertTags(String entryId, List<String> tags) async {
+    final seen = <String>{};
+    for (final raw in tags) {
+      var name = raw.trim().replaceFirst(RegExp(r'^#+'), '').toLowerCase();
+      if (name.length > 40) name = name.substring(0, 40);
+      if (name.isEmpty || !seen.add(name)) continue;
+
+      final tagId = await _tagId(name);
+      await _db.into(_db.entryTags).insert(
+            EntryTagsCompanion.insert(entryId: entryId, tagId: tagId),
+            mode: InsertMode.insertOrIgnore,
+          );
+    }
   }
 
   Future<String> _tagId(String name) async {

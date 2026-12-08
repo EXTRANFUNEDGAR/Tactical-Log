@@ -87,6 +87,14 @@ class PhotoService {
     final dir = Directory(p.join(root.path, logId, entryId));
     if (await dir.exists()) await dir.delete(recursive: true);
   }
+
+    /// Borra archivos de fotos concretos (rutas relativas).
+  Future<void> deleteFiles(List<String> relativePaths) async {
+    for (final rel in relativePaths) {
+      final f = await MediaPaths.fileFor(rel);
+      if (await f.exists()) await f.delete();
+    }
+  }
 }
 
 class _Compressed {

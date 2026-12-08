@@ -17,13 +17,16 @@ import '../data/location_service.dart';
 import '../data/photo_service.dart';
 import '../domain/entry_model.dart';
 import 'geo_format.dart';
+import 'local_image.dart';
 
 final _fmt = DateFormat('yyyy-MM-dd HH:mm');
 
+/// Crea una entrada nueva, o edita una existente si se pasa [entryId].
 class EntryEditorScreen extends ConsumerStatefulWidget {
-  const EntryEditorScreen({super.key, required this.logId});
+  const EntryEditorScreen({super.key, required this.logId, this.entryId});
 
   final String logId;
+  final String? entryId;
 
   @override
   ConsumerState<EntryEditorScreen> createState() => _EntryEditorScreenState();
@@ -42,16 +45,32 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   final _values = <String, Object?>{};
 
   final _errors = <String>{};
-  final _photos = <String>[]; // rutas temporales de las fotos elegidas
+  final _photos = <String>[]; // fotos nuevas (rutas temporales)
+
+  // Solo en edición
+  List<AttachmentModel> _existing = [];
+  final _removedIds = <String>{};
+  bool _loading = false;
 
   DateTime _occurredAt = DateTime.now();
   GeoPoint? _location;
   bool _locating = false;
-  String? _busyField; // campo GPS que está capturando
+  String? _busyField;
   bool _saving = false;
+
+  bool get _isEditing => widget.entryId != null;
 
   TextEditingController _ctrl(String fieldId) =>
       _ctrls.putIfAbsent(fieldId, TextEditingController.new);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isEditing) {
+      _loading = true;
+      _load();
+    }
+  }
 
   @override
   void dispose() {
@@ -62,6 +81,47 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Carga los datos de la entrada que se está editando.
+  Future<void> _load() async {
+    final d =
+        await ref.read(entryRepositoryProvider).loadDetail(widget.entryId!);
+    if (!mounted) return;
+
+    if (d == null) {
+      _snack('No se encontró la entrada.');
+      context.pop();
+      return;
+    }
+
+    _title.text = d.title;
+    _notes.text = d.notes;
+    _tags.addAll(d.tags);
+
+    for (final v in d.values) {
+      switch (v.type) {
+        case FieldType.text:
+          _ctrl(v.fieldId).text = v.value.toString();
+        case FieldType.number:
+          {
+            final n = v.value as double;
+            _ctrl(v.fieldId).text =
+                n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+          }
+        case FieldType.datetime:
+          _values[v.fieldId] = (v.value as DateTime).toLocal();
+        default:
+          _values[v.fieldId] = v.value; // selector, casilla, GPS
+      }
+    }
+
+    setState(() {
+      _occurredAt = d.occurredAt.toLocal();
+      _location = d.location;
+      _existing = d.attachments;
+      _loading = false;
+    });
   }
 
   void _snack(String message) {
@@ -153,7 +213,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   // -------------------------------------------------------------- guardar
 
   Future<void> _save(List<FieldDef> fields) async {
-    if (_saving) return;
+    if (_saving || _loading) return;
 
     _errors.clear();
     final types = <String, FieldType>{};
@@ -198,15 +258,19 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
       return;
     }
 
-    // Se leen antes de los await: la pantalla podría cerrarse mientras tanto.
+    // Se capturan antes de los await: la pantalla podría cerrarse mientras tanto.
     final repo = ref.read(entryRepositoryProvider);
     final photoSvc = ref.read(photoServiceProvider);
-    final entryId = newId();
+    final container = ProviderScope.containerOf(context);
+    final entryId = widget.entryId ?? newId();
+    final removedIds = _removedIds.toList();
 
     setState(() => _saving = true);
 
+    final stored = <StoredPhoto>[];
+    var removedFiles = <String>[];
+
     try {
-      final stored = <StoredPhoto>[];
       for (final path in _photos) {
         stored.add(await photoSvc.store(
           logId: widget.logId,
@@ -215,25 +279,54 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
         ));
       }
 
-      await repo.create(
-        id: entryId,
-        logId: widget.logId,
-        occurredAt: _occurredAt,
-        title: _title.text,
-        notes: _notes.text,
-        tags: _tags,
-        fieldTypes: types,
-        values: values,
-        location: _location,
-        photos: stored,
-      );
+      if (_isEditing) {
+        removedFiles = await repo.update(
+          entryId: entryId,
+          occurredAt: _occurredAt,
+          title: _title.text,
+          notes: _notes.text,
+          tags: _tags,
+          fieldTypes: types,
+          values: values,
+          location: _location,
+          newPhotos: stored,
+          removedAttachmentIds: removedIds,
+        );
+      } else {
+        await repo.create(
+          id: entryId,
+          logId: widget.logId,
+          occurredAt: _occurredAt,
+          title: _title.text,
+          notes: _notes.text,
+          tags: _tags,
+          fieldTypes: types,
+          values: values,
+          location: _location,
+          photos: stored,
+        );
+      }
     } catch (e) {
-      await photoSvc.deleteEntryMedia(widget.logId, entryId);
+      // Si falló, se borran solo las fotos nuevas de este intento.
+      try {
+        if (_isEditing) {
+          await photoSvc.deleteFiles(
+              [for (final s in stored) ...[s.path, s.thumbPath]]);
+        } else {
+          await photoSvc.deleteEntryMedia(widget.logId, entryId);
+        }
+      } catch (_) {}
       if (mounted) setState(() => _saving = false);
       _snack('No se pudo guardar: $e');
       return;
     }
 
+    // Ya guardado: borrar los archivos de las fotos quitadas (sin riesgo).
+    try {
+      await photoSvc.deleteFiles(removedFiles);
+    } catch (_) {}
+
+    if (_isEditing) container.invalidate(entryDetailProvider(entryId));
     if (mounted) context.pop();
   }
 
@@ -242,209 +335,221 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final fields = ref.watch(logFieldsProvider(widget.logId)).value ??
-        const <FieldDef>[];
+    final fieldsAsync = ref.watch(logFieldsProvider(widget.logId));
+    final fields = fieldsAsync.value ?? const <FieldDef>[];
+    // Guardar solo cuando los campos ya cargaron (evita perder valores).
+    final canSave = fieldsAsync.hasValue && !_loading && !_saving;
+
     final suggestions = (ref.watch(allTagsProvider).value ?? const <String>[])
         .where((t) => !_tags.contains(t))
         .take(8)
         .toList();
+    final visibleExisting =
+        _existing.where((a) => !_removedIds.contains(a.id)).toList();
 
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: Text('NUEVA ENTRADA',
+        title: Text(_isEditing ? 'EDITAR ENTRADA' : 'NUEVA ENTRADA',
             style: TacticalTheme.mono(
                 size: 16, weight: FontWeight.w700, letterSpacing: 2)),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ActionChip(
-              avatar: const Icon(Icons.schedule, size: 18),
-              label: Text(_fmt.format(_occurredAt),
-                  style: TacticalTheme.mono(size: 13)),
-              onPressed: () async {
-                final d = await _pickDateTime(_occurredAt);
-                if (d != null) setState(() => _occurredAt = d);
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _title,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            inputFormatters: [LengthLimitingTextInputFormatter(120)],
-            decoration: const InputDecoration(
-              labelText: 'Título',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _notes,
-            minLines: 4,
-            maxLines: 12,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Notas (Markdown ligero)',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
-            ),
-          ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    avatar: const Icon(Icons.schedule, size: 18),
+                    label: Text(_fmt.format(_occurredAt),
+                        style: TacticalTheme.mono(size: 13)),
+                    onPressed: () async {
+                      final d = await _pickDateTime(_occurredAt);
+                      if (d != null) setState(() => _occurredAt = d);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _title,
+                  autofocus: !_isEditing,
+                  textCapitalization: TextCapitalization.sentences,
+                  inputFormatters: [LengthLimitingTextInputFormatter(120)],
+                  decoration: const InputDecoration(
+                    labelText: 'Título',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notes,
+                  minLines: 4,
+                  maxLines: 12,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Notas (Markdown ligero)',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
 
-          // Ubicación capturada
-          if (_location != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-              decoration: BoxDecoration(
-                border: Border.all(color: cs.outline),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.place_outlined, color: cs.primary),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                // Ubicación
+                if (_location != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: cs.outline),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
                       children: [
-                        Text(
-                          formatCoords(
-                              _location!.latitude, _location!.longitude),
-                          style: TacticalTheme.mono(size: 14),
+                        Icon(Icons.place_outlined, color: cs.primary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                formatCoords(
+                                    _location!.latitude, _location!.longitude),
+                                style: TacticalTheme.mono(size: 14),
+                              ),
+                              Text(formatGeoMeta(_location!),
+                                  style: TacticalTheme.mono(
+                                      size: 11, color: cs.onSurfaceVariant)),
+                            ],
+                          ),
                         ),
-                        Text(formatGeoMeta(_location!),
-                            style: TacticalTheme.mono(
-                                size: 11, color: cs.onSurfaceVariant)),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: 'Quitar ubicación',
+                          onPressed: () => setState(() => _location = null),
+                        ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Quitar ubicación',
-                    onPressed: () => setState(() => _location = null),
-                  ),
                 ],
-              ),
-            ),
-          ],
 
-          // Fotos elegidas
-          if (_photos.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final path in _photos)
-                  Stack(
+                // Fotos ya guardadas (solo en edición)
+                if (visibleExisting.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(
-                          File(path),
-                          width: 88,
-                          height: 88,
-                          fit: BoxFit.cover,
-                          cacheWidth: 220,
-                        ),
-                      ),
-                      Positioned(
-                        top: 2,
-                        right: 2,
-                        child: GestureDetector(
-                          onTap: () => setState(() => _photos.remove(path)),
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              color: Colors.black54,
-                              shape: BoxShape.circle,
-                            ),
-                            padding: const EdgeInsets.all(3),
-                            child: const Icon(Icons.close,
-                                size: 16, color: Colors.white),
+                      for (final a in visibleExisting)
+                        _PhotoThumb(
+                          onRemove: () =>
+                              setState(() => _removedIds.add(a.id)),
+                          child: LocalImage(
+                            a.thumbPath ?? a.path,
+                            width: 88,
+                            height: 88,
+                            cacheWidth: 220,
                           ),
                         ),
-                      ),
                     ],
                   ),
+                ],
+
+                // Fotos nuevas
+                if (_photos.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final path in _photos)
+                        _PhotoThumb(
+                          onRemove: () => setState(() => _photos.remove(path)),
+                          child: Image.file(
+                            File(path),
+                            width: 88,
+                            height: 88,
+                            fit: BoxFit.cover,
+                            cacheWidth: 220,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+
+                const SizedBox(height: 16),
+
+                // Etiquetas
+                if (_tags.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final t in _tags)
+                          InputChip(
+                            label: Text('#$t',
+                                style: TacticalTheme.mono(size: 12)),
+                            onDeleted: () => setState(() => _tags.remove(t)),
+                          ),
+                      ],
+                    ),
+                  ),
+                TextField(
+                  controller: _tagInput,
+                  autocorrect: false,
+                  onSubmitted: _addTag,
+                  onChanged: (v) {
+                    if (v.endsWith(' ') || v.endsWith(',')) {
+                      _addTag(v.replaceAll(',', ''));
+                    }
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Etiquetas (escribe y pulsa espacio)',
+                    prefixText: '#',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (suggestions.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        for (final t in suggestions)
+                          ActionChip(
+                            label: Text('#$t',
+                                style: TacticalTheme.mono(
+                                    size: 12, color: cs.onSurfaceVariant)),
+                            onPressed: () => setState(() => _tags.add(t)),
+                          ),
+                      ],
+                    ),
+                  ),
+
+                // Campos personalizados
+                if (fields.isNotEmpty) ...[
+                  const SizedBox(height: 24),
+                  Text('CAMPOS',
+                      style: TacticalTheme.mono(
+                          size: 11,
+                          color: cs.onSurfaceVariant,
+                          letterSpacing: 2)),
+                  const SizedBox(height: 12),
+                  for (final f in fields)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _fieldWidget(f, cs),
+                    ),
+                ],
               ],
             ),
-          ],
 
-          const SizedBox(height: 16),
-
-          // Etiquetas
-          if (_tags.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final t in _tags)
-                    InputChip(
-                      label: Text('#$t', style: TacticalTheme.mono(size: 12)),
-                      onDeleted: () => setState(() => _tags.remove(t)),
-                    ),
-                ],
-              ),
-            ),
-          TextField(
-            controller: _tagInput,
-            autocorrect: false,
-            onSubmitted: _addTag,
-            onChanged: (v) {
-              if (v.endsWith(' ') || v.endsWith(',')) {
-                _addTag(v.replaceAll(',', ''));
-              }
-            },
-            decoration: const InputDecoration(
-              labelText: 'Etiquetas (escribe y pulsa espacio)',
-              prefixText: '#',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          if (suggestions.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final t in suggestions)
-                    ActionChip(
-                      label: Text('#$t',
-                          style: TacticalTheme.mono(
-                              size: 12, color: cs.onSurfaceVariant)),
-                      onPressed: () => setState(() => _tags.add(t)),
-                    ),
-                ],
-              ),
-            ),
-
-          // Campos personalizados
-          if (fields.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text('CAMPOS',
-                style: TacticalTheme.mono(
-                    size: 11, color: cs.onSurfaceVariant, letterSpacing: 2)),
-            const SizedBox(height: 12),
-            for (final f in fields)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: _fieldWidget(f, cs),
-              ),
-          ],
-        ],
-      ),
-
-      // Barra inferior: GPS, cámara, galería y guardar (alcance con el pulgar)
+      // Barra inferior: GPS, cámara, galería y guardar
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -475,7 +580,7 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
                 child: SizedBox(
                   height: 52,
                   child: FilledButton(
-                    onPressed: _saving ? null : () => _save(fields),
+                    onPressed: canSave ? () => _save(fields) : null,
                     child: Text(_saving ? 'GUARDANDO…' : 'GUARDAR',
                         style: TacticalTheme.mono(
                             size: 14,
@@ -628,6 +733,38 @@ class _EntryEditorScreenState extends ConsumerState<EntryEditorScreen> {
           child: Text(val ?? '—', style: TacticalTheme.mono(size: 15)),
         );
     }
+  }
+}
+
+/// Miniatura con botón X para quitarla.
+class _PhotoThumb extends StatelessWidget {
+  const _PhotoThumb({required this.child, required this.onRemove});
+
+  final Widget child;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: child),
+        Positioned(
+          top: 2,
+          right: 2,
+          child: GestureDetector(
+            onTap: onRemove,
+            child: Container(
+              decoration: const BoxDecoration(
+                color: Colors.black54,
+                shape: BoxShape.circle,
+              ),
+              padding: const EdgeInsets.all(3),
+              child: const Icon(Icons.close, size: 16, color: Colors.white),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

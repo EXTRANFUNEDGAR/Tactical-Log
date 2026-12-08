@@ -33,6 +33,13 @@ class EntryDetailScreen extends ConsumerWidget {
             style: TacticalTheme.mono(
                 size: 16, weight: FontWeight.w700, letterSpacing: 2)),
         actions: [
+          if (detail.value != null)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Editar',
+              onPressed: () => context
+                  .push('/log/${detail.value!.logId}/entry/$entryId/edit'),
+            ),
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Eliminar',

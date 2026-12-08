@@ -28,10 +28,19 @@ final _router = GoRouter(
               builder: (_, state) =>
                   EntryEditorScreen(logId: state.pathParameters['id']!),
             ),
-                        GoRoute(
+            GoRoute(
               path: 'entry/:entryId',
               builder: (_, state) => EntryDetailScreen(
                   entryId: state.pathParameters['entryId']!),
+              routes: [
+                GoRoute(
+                  path: 'edit',
+                  builder: (_, state) => EntryEditorScreen(
+                    logId: state.pathParameters['id']!,
+                    entryId: state.pathParameters['entryId'],
+                  ),
+                ),
+              ],
             ),
           ],
         ),
