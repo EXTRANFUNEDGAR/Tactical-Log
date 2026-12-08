@@ -58,23 +58,23 @@ class EntryDetailScreen extends ConsumerWidget {
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Eliminar entrada?'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Eliminar')),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    final repo = ref.read(entryRepositoryProvider);
+    final messenger = ScaffoldMessenger.of(context);
 
-    await ref.read(entryRepositoryProvider).softDelete(entryId);
+    await repo.softDelete(entryId);
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Entrada eliminada'),
+          action: SnackBarAction(
+            label: 'DESHACER',
+            onPressed: () => repo.restoreEntry(entryId),
+          ),
+        ),
+      );
+
     if (context.mounted) context.pop();
   }
 }

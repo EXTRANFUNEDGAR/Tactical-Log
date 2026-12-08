@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'features/entries/presentation/entry_editor_screen.dart';
+
 import 'core/theme/tactical_theme.dart';
-import 'features/entries/presentation/entry_detail_screen.dart';
 import 'features/backup/data/backup_importer.dart';
 import 'features/backup/presentation/backup_screen.dart';
 import 'features/backup/presentation/restore_screen.dart';
-
+import 'features/entries/presentation/entry_detail_screen.dart';
+import 'features/entries/presentation/entry_editor_screen.dart';
 import 'features/logs/presentation/fields_screen.dart';
 import 'features/logs/presentation/home_screen.dart';
 import 'features/logs/presentation/log_screen.dart';
+import 'features/settings/data/settings.dart';
+import 'features/settings/presentation/settings_screen.dart';
 
 final _router = GoRouter(
   routes: [
@@ -65,22 +68,28 @@ final _router = GoRouter(
             ),
           ],
         ),
+        GoRoute(
+          path: 'settings',
+          builder: (_, _) => const SettingsScreen(),
+        ),
       ],
     ),
   ],
 );
 
-class TacticalApp extends StatelessWidget {
+class TacticalApp extends ConsumerWidget {
   const TacticalApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+
     return MaterialApp.router(
       title: 'Tactical Log',
       debugShowCheckedModeBanner: false,
       theme: TacticalTheme.light(),
       darkTheme: TacticalTheme.dark(),
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       routerConfig: _router,
     );
   }

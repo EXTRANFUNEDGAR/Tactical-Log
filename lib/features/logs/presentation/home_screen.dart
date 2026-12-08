@@ -33,6 +33,11 @@ class HomeScreen extends ConsumerWidget {
             tooltip: 'Respaldos',
             onPressed: () => context.push('/backup'),
           ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Ajustes',
+            onPressed: () => context.push('/settings'),
+          ),
         ],
       ),
       body: logs.when(

@@ -412,6 +412,16 @@ class EntryRepository {
         .write(EntriesCompanion(deletedAt: Value(now), updatedAt: Value(now)));
   }
 
+    /// Deshace un borrado lógico.
+  Future<void> restoreEntry(String entryId) async {
+    final now = DateTime.now().toUtc();
+    await (_db.update(_db.entries)..where((t) => t.id.equals(entryId)))
+        .write(EntriesCompanion(
+      deletedAt: const Value(null),
+      updatedAt: Value(now),
+    ));
+  }
+
     /// Actualiza una entrada existente, todo o nada.
   /// Devuelve las rutas de las fotos quitadas para borrar sus archivos.
   Future<List<String>> update({

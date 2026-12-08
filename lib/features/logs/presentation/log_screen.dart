@@ -310,10 +310,22 @@ class _LogScreenState extends ConsumerState<LogScreen> {
                       child: Dismissible(
                         key: ValueKey(item.id),
                         direction: DismissDirection.endToStart,
-                        confirmDismiss: (_) => _confirmDeleteEntry(context),
-                        onDismissed: (_) => ref
-                            .read(entryRepositoryProvider)
-                            .softDelete(item.id),
+
+                        onDismissed: (_) {
+                          final repo = ref.read(entryRepositoryProvider);
+                          repo.softDelete(item.id);
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: const Text('Entrada eliminada'),
+                                action: SnackBarAction(
+                                  label: 'DESHACER',
+                                  onPressed: () => repo.restoreEntry(item.id),
+                                ),
+                              ),
+                            );
+                        },
                         background: Container(
                           alignment: Alignment.centerRight,
                           padding: const EdgeInsets.only(right: 20),
@@ -347,23 +359,6 @@ class _LogScreenState extends ConsumerState<LogScreen> {
     );
   }
 
-  Future<bool> _confirmDeleteEntry(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Eliminar entrada?'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Eliminar')),
-        ],
-      ),
-    );
-    return ok == true;
-  }
 
   Future<void> _confirmDeleteLog(BuildContext context) async {
     final ok = await showDialog<bool>(
