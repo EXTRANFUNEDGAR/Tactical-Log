@@ -27,12 +27,11 @@ class HomeScreen extends ConsumerWidget {
           style: TacticalTheme.mono(
               size: 16, weight: FontWeight.w700, letterSpacing: 2),
         ),
-        actions: const [
-          // Se activará en la parte D (respaldo y restauración).
+        actions: [
           IconButton(
-            icon: Icon(Icons.inventory_2_outlined),
+            icon: const Icon(Icons.inventory_2_outlined),
             tooltip: 'Respaldos',
-            onPressed: null,
+            onPressed: () => context.push('/backup'),
           ),
         ],
       ),

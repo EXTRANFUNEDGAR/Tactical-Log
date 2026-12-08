@@ -143,10 +143,11 @@ class BackupImporter {
 
       if (existing == null) {
         await _insertLog(log);
+      } else if (existing.deletedAt != null) {
+        // Bitácora eliminada antes: se vuelve a crear desde cero.
+        await (_db.delete(_db.logs)..where((t) => t.id.equals(log.id))).go();
+        await _insertLog(log);
       } else {
-        // Si estaba borrada, se reactiva; además se añaden campos faltantes.
-        await (_db.update(_db.logs)..where((t) => t.id.equals(log.id)))
-            .write(const LogsCompanion(deletedAt: Value(null)));
         await _insertFields(log);
       }
 

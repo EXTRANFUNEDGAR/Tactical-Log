@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'features/entries/presentation/entry_editor_screen.dart';
 import 'core/theme/tactical_theme.dart';
 import 'features/entries/presentation/entry_detail_screen.dart';
+import 'features/backup/data/backup_importer.dart';
+import 'features/backup/presentation/backup_screen.dart';
+import 'features/backup/presentation/restore_screen.dart';
 
 import 'features/logs/presentation/fields_screen.dart';
 import 'features/logs/presentation/home_screen.dart';
@@ -41,6 +44,24 @@ final _router = GoRouter(
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+        GoRoute(
+          path: 'backup',
+          builder: (_, _) => const BackupScreen(),
+          routes: [
+            GoRoute(
+              path: 'restore',
+              builder: (_, state) {
+                final backup = state.extra;
+                if (backup is! OpenedBackup) {
+                  return const Scaffold(
+                    body: Center(child: Text('Respaldo no disponible.')),
+                  );
+                }
+                return RestoreScreen(backup: backup);
+              },
             ),
           ],
         ),
