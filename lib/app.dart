@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'features/trash/presentation/trash_screen.dart';
+import 'features/search/presentation/search_screen.dart';
 
 import 'core/theme/tactical_theme.dart';
 import 'features/backup/data/backup_importer.dart';
@@ -76,6 +77,10 @@ final _router = GoRouter(
                 GoRoute(
           path: 'trash',
           builder: (_, _) => const TrashScreen(),
+        ),
+                GoRoute(
+          path: 'search',
+          builder: (_, _) => const SearchScreen(),
         ),
       ],
     ),
