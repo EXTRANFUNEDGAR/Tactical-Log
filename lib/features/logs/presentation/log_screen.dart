@@ -33,6 +33,8 @@ class _LogScreenState extends ConsumerState<LogScreen> {
   Timer? _debounce;
   EntryFilter _filter = const EntryFilter();
   late Stream<List<EntryListItem>> _stream;
+    /// Entradas deslizadas que se ocultan al instante, sin esperar a la base de datos.
+  final _hidden = <String>{};
 
   @override
   void initState() {
@@ -262,10 +264,14 @@ class _LogScreenState extends ConsumerState<LogScreen> {
                 if (snap.hasError) {
                   return Center(child: Text('Error: ${snap.error}'));
                 }
-                final items = snap.data;
-                if (items == null) {
+                final all = snap.data;
+                if (all == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
+                // Se olvidan los ids que la base de datos ya dejó de enviar.
+                _hidden.retainAll(all.map((e) => e.id).toSet());
+                final items =
+                    all.where((e) => !_hidden.contains(e.id)).toList();
 
                 if (items.isEmpty) {
                   return _filter.isEmpty
@@ -313,15 +319,23 @@ class _LogScreenState extends ConsumerState<LogScreen> {
 
                         onDismissed: (_) {
                           final repo = ref.read(entryRepositoryProvider);
+                          setState(() => _hidden.add(item.id));
                           repo.softDelete(item.id);
                           ScaffoldMessenger.of(context)
                             ..hideCurrentSnackBar()
                             ..showSnackBar(
                               SnackBar(
                                 content: const Text('Entrada eliminada'),
+                                persist: false,
+                                duration: const Duration(seconds: 5),
                                 action: SnackBarAction(
                                   label: 'DESHACER',
-                                  onPressed: () => repo.restoreEntry(item.id),
+                                  onPressed: () {
+                                    if (mounted) {
+                                      setState(() => _hidden.remove(item.id));
+                                    }
+                                    repo.restoreEntry(item.id);
+                                  },
                                 ),
                               ),
                             );

@@ -68,6 +68,8 @@ class EntryDetailScreen extends ConsumerWidget {
       ..showSnackBar(
         SnackBar(
           content: const Text('Entrada eliminada'),
+          persist: false,
+          duration: const Duration(seconds: 5),
           action: SnackBarAction(
             label: 'DESHACER',
             onPressed: () => repo.restoreEntry(entryId),
