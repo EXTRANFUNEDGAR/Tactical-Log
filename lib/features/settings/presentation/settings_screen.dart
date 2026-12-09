@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/tactical_theme.dart';
 import '../../../core/utils/format.dart';
@@ -198,6 +199,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Text(
             'Borra fotos que ninguna entrada usa. No toca las de entradas '
             'que eliminaste (esas siguen recuperables).',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 16),
+                    OutlinedButton.icon(
+            onPressed: () => context.push('/trash'),
+            icon: const Icon(Icons.restore_from_trash_outlined),
+            label: const Text('VER PAPELERA'),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Revisa y recupera lo que eliminaste.',
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
           ),
           const SizedBox(height: 16),
